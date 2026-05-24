@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sistema nervioso | Foto con marco</title>
+    <script>
+      window.APP_CACHE_VERSION = Date.now().toString();
+
+      document.write(
+        `<link rel="stylesheet" href="styles.css?v=${window.APP_CACHE_VERSION}">`,
+      );
+    </script>
+  </head>
+
+  <body>
+    <div class="background-neurons"></div>
+
+    <main class="app">
+      <section class="hero">
+        <div class="badge">Neuro Capture</div>
+        <h1>Sistema nervioso</h1>
+        <p>Captura tu foto y genera una imagen final con marco temático.</p>
+      </section>
+
+      <section class="camera-card">
+        <div class="scan-line"></div>
+
+        <button
+          id="switchCameraBtn"
+          class="camera-switch"
+          hidden
+          aria-label="Cambiar cámara"
+        >
+          <span class="camera-icon">📷</span>
+          <span class="switch-icon">↻</span>
+        </button>
+
+        <video id="video" autoplay playsinline hidden></video>
+        <canvas id="canvas" hidden></canvas>
+        <img id="resultImage" alt="Foto final con marco" hidden />
+
+        <div class="empty-state">
+          <div class="brain-icon">🧠</div>
+          <p>Presiona abrir cámara para iniciar</p>
+        </div>
+      </section>
+
+      <div class="actions">
+        <button id="openCameraBtn">Abrir cámara</button>
+        <button id="takePhotoBtn" hidden>Tomar foto</button>
+        <a id="downloadBtn" download="foto-con-marco.png" hidden>
+          Descargar foto
+        </a>
+        <button id="retakeBtn" hidden>Tomar otra foto</button>
+      </div>
+    </main>
+
+    <script>
+      document.write(
+        `<script src="script.js?v=${window.APP_CACHE_VERSION}"><\/script>`,
+      );
+    </script>
+  </body>
+</html>

@@ -1,0 +1,18 @@
+# Sistema operativo
+.DS_Store
+Thumbs.db
+
+# Dependencias y builds
+node_modules/
+dist/
+build/
+
+# Archivos temporales
+*.log
+*.tmp
+.cache/
+
+# Datos sensibles
+.env
+.env.*
+!.env.example
