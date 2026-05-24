@@ -22,9 +22,7 @@ foto-marco-ibero/
 ├── assets/
 │   └── marco.png
 ├── docs/
-│   ├── capturas/
-│   ├── guion-video.md
-│   └── informe-actividad-git.md
+│   └── capturas/
 ├── historias-usuario.md
 ├── index.html
 ├── script.js
