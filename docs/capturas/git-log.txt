@@ -1,0 +1,8 @@
+*   b0c23c7 (HEAD -> main) merge: integra cambios de identidad ibero
+|\  
+| * 2712876 (feature/identidad-ibero) docs: agrega vista previa del nuevo marco
+| * c0161e7 feat: reemplaza marco png institucional
+| * f0ecbe4 feat: adapta interfaz visual a identidad ibero
+| * 8b4fabb docs: agrega historias de usuario y guia de sustentacion
+|/  
+* 8c89e44 chore: carga inicial del proyecto de foto con marco
