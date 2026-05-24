@@ -1,4 +1,5 @@
-*   b0c23c7 (HEAD -> main) merge: integra cambios de identidad ibero
+* 74b3e60 (HEAD -> main) docs: agrega evidencias del historial git
+*   b0c23c7 merge: integra cambios de identidad ibero
 |\  
 | * 2712876 (feature/identidad-ibero) docs: agrega vista previa del nuevo marco
 | * c0161e7 feat: reemplaza marco png institucional
