@@ -1,107 +1,126 @@
-const video = document.getElementById("video");
-const canvas = document.getElementById("canvas");
-const resultImage = document.getElementById("resultImage");
+const DEFAULT_CONFIG = {
+    cacheVersion: Date.now().toString(),
+    framePath: "assets/marco.png",
+    outputFileName: "foto-marco-ibero.png",
+    preferredWidth: 1920,
+    preferredHeight: 1080,
+    preferredFrameRate: 30,
+    focusRetries: [700, 1500]
+};
 
-const openCameraBtn = document.getElementById("openCameraBtn");
-const switchCameraBtn = document.getElementById("switchCameraBtn");
-const takePhotoBtn = document.getElementById("takePhotoBtn");
-const downloadBtn = document.getElementById("downloadBtn");
-const retakeBtn = document.getElementById("retakeBtn");
-const cameraCard = document.querySelector(".camera-card");
+const appConfig = {
+    ...DEFAULT_CONFIG,
+    ...(window.APP_CONFIG || {})
+};
 
-const CACHE_VERSION = window.APP_CACHE_VERSION || Date.now().toString();
-const FRAME_PATH = `assets/marco.png?v=${CACHE_VERSION}`;
+const ui = {
+    video: document.getElementById("video"),
+    canvas: document.getElementById("canvas"),
+    resultImage: document.getElementById("resultImage"),
+    openCameraBtn: document.getElementById("openCameraBtn"),
+    switchCameraBtn: document.getElementById("switchCameraBtn"),
+    takePhotoBtn: document.getElementById("takePhotoBtn"),
+    downloadBtn: document.getElementById("downloadBtn"),
+    retakeBtn: document.getElementById("retakeBtn"),
+    cameraCard: document.querySelector(".camera-card"),
+    statusMessage: document.getElementById("statusMessage")
+};
 
-let stream = null;
-let currentFacingMode = "environment";
+const state = {
+    stream: null,
+    facingMode: "environment",
+    isBusy: false
+};
 
 const frameImage = new Image();
-frameImage.src = FRAME_PATH;
+frameImage.decoding = "async";
+frameImage.src = buildVersionedPath(appConfig.framePath);
 
-openCameraBtn.addEventListener("click", openCamera);
-takePhotoBtn.addEventListener("click", takePhoto);
-retakeBtn.addEventListener("click", resetView);
+bindEvents();
+validateInitialSupport();
 
-switchCameraBtn.addEventListener("click", async () => {
-    currentFacingMode =
-        currentFacingMode === "environment"
-            ? "user"
-            : "environment";
+function bindEvents() {
+    ui.openCameraBtn?.addEventListener("click", openCamera);
+    ui.takePhotoBtn?.addEventListener("click", takePhoto);
+    ui.retakeBtn?.addEventListener("click", resetView);
+    ui.switchCameraBtn?.addEventListener("click", switchCamera);
 
-    await openCamera();
-});
+    /*
+      En Android Chrome algunos equipos permiten reenfocar tocando la vista previa.
+      En iPhone Safari puede ignorarlo, pero no rompe nada.
+    */
+    ui.cameraCard?.addEventListener("click", async (event) => {
+        if (ui.video.hidden) return;
+        if (event.target.closest("button")) return;
 
-/*
-  En Android Chrome algunos equipos permiten reenfocar tocando la vista previa.
-  En iPhone Safari puede ignorarlo, pero no rompe nada.
-*/
-cameraCard?.addEventListener("click", async (event) => {
-    if (video.hidden) return;
-    if (event.target.closest("button")) return;
+        await refocusCamera();
+    });
+}
 
-    await refocusCamera();
-});
+function validateInitialSupport() {
+    if (isCameraSupported()) return;
+
+    setStatus(
+        "Este navegador no expone la API de cámara. Usa Chrome, Edge o Safari actualizado y abre el sitio por HTTPS o localhost.",
+        "error"
+    );
+
+    ui.openCameraBtn.disabled = true;
+}
+
+function buildVersionedPath(path) {
+    const separator = path.includes("?") ? "&" : "?";
+
+    return `${path}${separator}v=${encodeURIComponent(appConfig.cacheVersion)}`;
+}
+
+function isCameraSupported() {
+    return Boolean(navigator.mediaDevices?.getUserMedia);
+}
 
 async function openCamera() {
+    if (!isCameraSupported()) {
+        validateInitialSupport();
+        return;
+    }
+
     try {
+        setBusy(true, "Abriendo cámara...");
         stopCamera();
 
         const constraints = await getBestCameraConstraints();
 
-        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        state.stream = await navigator.mediaDevices.getUserMedia(constraints);
+        ui.video.srcObject = state.stream;
 
-        video.srcObject = stream;
-
-        await video.play();
+        await ui.video.play();
 
         applyVideoPreviewOrientation();
-
-        /*
-          Primer ajuste de cámara.
-          Luego se repite un par de veces porque algunos Android tardan
-          en estabilizar enfoque/exposición después de abrir la cámara.
-        */
         await improveCameraFocus();
+        scheduleFocusImprovements();
 
-        setTimeout(() => improveCameraFocus(), 700);
-        setTimeout(() => improveCameraFocus(), 1500);
-
-        video.hidden = false;
-        resultImage.hidden = true;
-
-        openCameraBtn.hidden = true;
-        switchCameraBtn.hidden = false;
-        takePhotoBtn.hidden = false;
-        downloadBtn.hidden = true;
-        retakeBtn.hidden = true;
-
+        setViewState("preview");
+        setStatus("Cámara activa. Toca la vista previa para intentar reenfocar.", "success");
     } catch (error) {
-        alert("No se pudo abrir la cámara. Revisa permisos y usa HTTPS.");
-        console.error(error);
+        setViewState("idle");
+        handleCameraError(error, "No se pudo abrir la cámara. Revisa permisos y usa HTTPS o localhost.");
+    } finally {
+        setBusy(false);
     }
 }
 
-async function getBestCameraConstraints() {
-    const baseConstraints = {
-        audio: false,
-        video: {
-            facingMode: {
-                ideal: currentFacingMode
-            },
-            width: {
-                ideal: 1920
-            },
-            height: {
-                ideal: 1080
-            },
-            frameRate: {
-                ideal: 30,
-                max: 30
-            }
-        }
-    };
+async function switchCamera() {
+    if (state.isBusy) return;
 
-    if (currentFacingMode === "user") {
+    state.facingMode = state.facingMode === "environment" ? "user" : "environment";
+
+    await openCamera();
+}
+
+async function getBestCameraConstraints() {
+    const baseConstraints = createVideoConstraints();
+
+    if (state.facingMode === "user") {
         return baseConstraints;
     }
 
@@ -115,49 +134,29 @@ async function getBestCameraConstraints() {
         tempStream.getTracks().forEach((track) => track.stop());
 
         const devices = await navigator.mediaDevices.enumerateDevices();
-
         const videoDevices = devices.filter((device) => device.kind === "videoinput");
+        const backCamera = videoDevices.find(isPreferredBackCamera);
 
-        const backCamera = videoDevices.find((device) => {
-            const label = device.label.toLowerCase();
+        if (!backCamera) return baseConstraints;
 
-            const isBack =
-                label.includes("back") ||
-                label.includes("rear") ||
-                label.includes("trasera");
-
-            const isBadLens =
-                label.includes("ultra") ||
-                label.includes("wide") ||
-                label.includes("gran angular") ||
-                label.includes("desk");
-
-            return isBack && !isBadLens;
-        });
-
-        if (backCamera) {
-            return {
-                audio: false,
-                video: {
-                    deviceId: {
-                        exact: backCamera.deviceId
-                    },
-                    width: {
-                        ideal: 1920
-                    },
-                    height: {
-                        ideal: 1080
-                    },
-                    frameRate: {
-                        ideal: 30,
-                        max: 30
-                    }
+        return {
+            audio: false,
+            video: {
+                deviceId: {
+                    exact: backCamera.deviceId
+                },
+                width: {
+                    ideal: appConfig.preferredWidth
+                },
+                height: {
+                    ideal: appConfig.preferredHeight
+                },
+                frameRate: {
+                    ideal: appConfig.preferredFrameRate,
+                    max: appConfig.preferredFrameRate
                 }
-            };
-        }
-
-        return baseConstraints;
-
+            }
+        };
     } catch (error) {
         console.warn("No se pudo seleccionar cámara específica. Usando cámara por defecto.", error);
 
@@ -165,12 +164,56 @@ async function getBestCameraConstraints() {
     }
 }
 
+function createVideoConstraints() {
+    return {
+        audio: false,
+        video: {
+            facingMode: {
+                ideal: state.facingMode
+            },
+            width: {
+                ideal: appConfig.preferredWidth
+            },
+            height: {
+                ideal: appConfig.preferredHeight
+            },
+            frameRate: {
+                ideal: appConfig.preferredFrameRate,
+                max: appConfig.preferredFrameRate
+            }
+        }
+    };
+}
+
+function isPreferredBackCamera(device) {
+    const label = device.label.toLowerCase();
+
+    const isBack =
+        label.includes("back") ||
+        label.includes("rear") ||
+        label.includes("trasera");
+
+    const isBadLens =
+        label.includes("ultra") ||
+        label.includes("wide") ||
+        label.includes("gran angular") ||
+        label.includes("desk");
+
+    return isBack && !isBadLens;
+}
+
+function scheduleFocusImprovements() {
+    appConfig.focusRetries.forEach((delay) => {
+        window.setTimeout(() => improveCameraFocus(), delay);
+    });
+}
+
 async function improveCameraFocus() {
-    const track = stream?.getVideoTracks?.()[0];
+    const track = getActiveVideoTrack();
 
     if (!track) return;
 
-    const capabilities = track.getCapabilities ? track.getCapabilities() : {};
+    const capabilities = getTrackCapabilities(track);
     const advancedConstraints = [];
 
     /*
@@ -203,35 +246,24 @@ async function improveCameraFocus() {
       Zoom leve solo en cámara trasera.
       Ayuda cuando el celular escoge una lente muy angular que enfoca mal de cerca.
     */
-    if (currentFacingMode === "environment" && capabilities.zoom) {
-        const minZoom = capabilities.zoom.min || 1;
-        const maxZoom = capabilities.zoom.max || 1;
-
-        const desiredZoom = Math.min(Math.max(1.15, minZoom), maxZoom);
-
+    if (state.facingMode === "environment" && capabilities.zoom) {
         advancedConstraints.push({
-            zoom: desiredZoom
+            zoom: getSafeZoomValue(capabilities, 1.15)
         });
     }
 
-    if (!advancedConstraints.length) return;
-
-    try {
-        await track.applyConstraints({
-            advanced: advancedConstraints
-        });
-    } catch (error) {
-        console.warn("El navegador no permitió ajustar enfoque/exposición/zoom.", error);
-    }
+    await applyAdvancedConstraints(track, advancedConstraints, "El navegador no permitió ajustar enfoque/exposición/zoom.");
 }
 
 async function refocusCamera() {
-    const track = stream?.getVideoTracks?.()[0];
+    const track = getActiveVideoTrack();
 
     if (!track) return;
 
-    const capabilities = track.getCapabilities ? track.getCapabilities() : {};
-    const settings = track.getSettings ? track.getSettings() : {};
+    setStatus("Intentando reenfocar la cámara...", "info");
+
+    const capabilities = getTrackCapabilities(track);
+    const settings = getTrackSettings(track);
     const advancedConstraints = [];
 
     /*
@@ -254,20 +286,8 @@ async function refocusCamera() {
                 advanced: advancedConstraints
             });
 
-            /*
-              Después del single-shot, volvemos a continuo para que no quede congelado.
-            */
-            if (capabilities.focusMode?.includes("continuous")) {
-                setTimeout(() => {
-                    track.applyConstraints({
-                        advanced: [
-                            {
-                                focusMode: "continuous"
-                            }
-                        ]
-                    }).catch(() => { });
-                }, 900);
-            }
+            restoreContinuousFocus(track, capabilities);
+            setStatus("Reenfoque solicitado.", "success");
 
             return;
         } catch (error) {
@@ -275,89 +295,95 @@ async function refocusCamera() {
         }
     }
 
+    await nudgeZoomForFocus(track, capabilities, settings);
+}
+
+function restoreContinuousFocus(track, capabilities) {
+    if (!capabilities.focusMode?.includes("continuous")) return;
+
+    window.setTimeout(() => {
+        track.applyConstraints({
+            advanced: [
+                {
+                    focusMode: "continuous"
+                }
+            ]
+        }).catch(() => { });
+    }, 900);
+}
+
+async function nudgeZoomForFocus(track, capabilities, settings) {
     /*
       Plan B: micro-ajuste de zoom.
       En algunos Android esto fuerza al sensor a recalcular foco.
     */
-    if (currentFacingMode === "environment" && capabilities.zoom) {
-        const minZoom = capabilities.zoom.min || 1;
-        const maxZoom = capabilities.zoom.max || 1;
-        const step = capabilities.zoom.step || 0.1;
-        const currentZoom = settings.zoom || minZoom;
+    if (state.facingMode !== "environment" || !capabilities.zoom) {
+        setStatus("El navegador no permite reenfoque manual en este equipo.", "info");
+        return;
+    }
 
-        const nudgedZoom = Math.min(currentZoom + step, maxZoom);
+    const minZoom = capabilities.zoom.min || 1;
+    const maxZoom = capabilities.zoom.max || 1;
+    const step = capabilities.zoom.step || 0.1;
+    const currentZoom = settings.zoom || minZoom;
+    const nudgedZoom = Math.min(currentZoom + step, maxZoom);
 
-        try {
-            await track.applyConstraints({
+    try {
+        await track.applyConstraints({
+            advanced: [
+                {
+                    zoom: nudgedZoom
+                }
+            ]
+        });
+
+        window.setTimeout(() => {
+            track.applyConstraints({
                 advanced: [
                     {
-                        zoom: nudgedZoom
+                        zoom: currentZoom
                     }
                 ]
-            });
+            }).catch(() => { });
+        }, 180);
 
-            setTimeout(() => {
-                track.applyConstraints({
-                    advanced: [
-                        {
-                            zoom: currentZoom
-                        }
-                    ]
-                }).catch(() => { });
-            }, 180);
-        } catch (error) {
-            console.warn("No se pudo hacer micro-ajuste de zoom para enfoque.", error);
-        }
+        setStatus("Reenfoque solicitado mediante ajuste de zoom.", "success");
+    } catch (error) {
+        console.warn("No se pudo hacer micro-ajuste de zoom para enfoque.", error);
+        setStatus("El navegador no permitió ajustar el enfoque.", "error");
     }
 }
 
 async function takePhoto() {
     try {
+        setBusy(true, "Generando foto...");
         await ensureFrameLoaded();
+        validateVideoReady();
 
         const outputWidth = frameImage.width;
         const outputHeight = frameImage.height;
 
-        canvas.width = outputWidth;
-        canvas.height = outputHeight;
+        ui.canvas.width = outputWidth;
+        ui.canvas.height = outputHeight;
 
-        const ctx = canvas.getContext("2d");
+        const ctx = ui.canvas.getContext("2d");
 
-        drawVideoCover(
-            ctx,
-            video,
-            0,
-            0,
-            outputWidth,
-            outputHeight
-        );
+        drawVideoCover(ctx, ui.video, 0, 0, outputWidth, outputHeight);
+        ctx.drawImage(frameImage, 0, 0, outputWidth, outputHeight);
 
-        ctx.drawImage(
-            frameImage,
-            0,
-            0,
-            outputWidth,
-            outputHeight
-        );
+        const finalImage = ui.canvas.toDataURL("image/png");
 
-        const finalImage = canvas.toDataURL("image/png");
+        ui.resultImage.src = finalImage;
+        ui.downloadBtn.href = finalImage;
+        ui.downloadBtn.download = appConfig.outputFileName;
 
-        resultImage.src = finalImage;
-        downloadBtn.href = finalImage;
-
-        video.hidden = true;
-        resultImage.hidden = false;
-
-        switchCameraBtn.hidden = true;
-        takePhotoBtn.hidden = true;
-        downloadBtn.hidden = false;
-        retakeBtn.hidden = false;
-
+        setViewState("result");
         stopCamera();
-
+        setStatus("Foto generada correctamente. Ya puedes descargarla.", "success");
     } catch (error) {
-        alert("No se pudo generar la foto. Revisa que el marco PNG exista.");
-        console.error(error);
+        handleCameraError(error, "No se pudo generar la foto. Revisa que el marco PNG exista y que la cámara esté activa.");
+    } finally {
+        setBusy(false);
     }
 }
 
@@ -382,40 +408,17 @@ function drawVideoCover(ctx, video, x, y, width, height) {
         sy = (video.videoHeight - sh) / 2;
     }
 
-    if (currentFacingMode === "user") {
+    if (state.facingMode === "user") {
         ctx.save();
-
         ctx.translate(width, 0);
         ctx.scale(-1, 1);
-
-        ctx.drawImage(
-            video,
-            sx,
-            sy,
-            sw,
-            sh,
-            x,
-            y,
-            width,
-            height
-        );
-
+        ctx.drawImage(video, sx, sy, sw, sh, x, y, width, height);
         ctx.restore();
 
         return;
     }
 
-    ctx.drawImage(
-        video,
-        sx,
-        sy,
-        sw,
-        sh,
-        x,
-        y,
-        width,
-        height
-    );
+    ctx.drawImage(video, sx, sy, sw, sh, x, y, width, height);
 }
 
 function ensureFrameLoaded() {
@@ -425,30 +428,106 @@ function ensureFrameLoaded() {
 
     return new Promise((resolve, reject) => {
         frameImage.onload = resolve;
-        frameImage.onerror = reject;
+        frameImage.onerror = () => reject(new Error(`No se pudo cargar el marco: ${appConfig.framePath}`));
     });
 }
 
-function resetView() {
-    resultImage.hidden = true;
-    downloadBtn.hidden = true;
-    retakeBtn.hidden = true;
+function validateVideoReady() {
+    if (!ui.video.videoWidth || !ui.video.videoHeight) {
+        throw new Error("La cámara todavía no tiene un fotograma disponible.");
+    }
+}
 
+function resetView() {
+    setViewState("idle");
     openCamera();
 }
 
 function stopCamera() {
-    if (!stream) return;
+    if (!state.stream) return;
 
-    stream.getTracks().forEach((track) => track.stop());
-
-    stream = null;
+    state.stream.getTracks().forEach((track) => track.stop());
+    state.stream = null;
 }
 
 function applyVideoPreviewOrientation() {
-    if (currentFacingMode === "user") {
-        video.style.transform = "scaleX(-1)";
-    } else {
-        video.style.transform = "none";
+    ui.video.style.transform = state.facingMode === "user" ? "scaleX(-1)" : "none";
+}
+
+function getActiveVideoTrack() {
+    return state.stream?.getVideoTracks?.()[0] || null;
+}
+
+function getTrackCapabilities(track) {
+    return track.getCapabilities ? track.getCapabilities() : {};
+}
+
+function getTrackSettings(track) {
+    return track.getSettings ? track.getSettings() : {};
+}
+
+function getSafeZoomValue(capabilities, desiredZoom) {
+    const minZoom = capabilities.zoom.min || 1;
+    const maxZoom = capabilities.zoom.max || 1;
+
+    return Math.min(Math.max(desiredZoom, minZoom), maxZoom);
+}
+
+async function applyAdvancedConstraints(track, advancedConstraints, warningMessage) {
+    if (!advancedConstraints.length) return;
+
+    try {
+        await track.applyConstraints({
+            advanced: advancedConstraints
+        });
+    } catch (error) {
+        console.warn(warningMessage, error);
     }
+}
+
+function setViewState(viewState) {
+    const isPreview = viewState === "preview";
+    const isResult = viewState === "result";
+
+    ui.cameraCard.classList.toggle("is-previewing", isPreview);
+    ui.cameraCard.classList.toggle("has-result", isResult);
+
+    ui.video.hidden = !isPreview;
+    ui.resultImage.hidden = !isResult;
+
+    ui.openCameraBtn.hidden = isPreview || isResult;
+    ui.switchCameraBtn.hidden = !isPreview;
+    ui.takePhotoBtn.hidden = !isPreview;
+    ui.downloadBtn.hidden = !isResult;
+    ui.retakeBtn.hidden = !isResult;
+}
+
+function setBusy(isBusy, message = "") {
+    state.isBusy = isBusy;
+
+    [
+        ui.openCameraBtn,
+        ui.switchCameraBtn,
+        ui.takePhotoBtn,
+        ui.retakeBtn
+    ].forEach((button) => {
+        if (button) button.disabled = isBusy;
+    });
+
+    ui.downloadBtn.toggleAttribute("aria-disabled", isBusy);
+
+    if (message) setStatus(message, "info");
+}
+
+function setStatus(message, type = "info") {
+    if (!ui.statusMessage) return;
+
+    ui.statusMessage.textContent = message;
+    ui.statusMessage.dataset.type = type;
+    ui.statusMessage.hidden = !message;
+}
+
+function handleCameraError(error, userMessage) {
+    console.error(error);
+    setStatus(userMessage, "error");
 }

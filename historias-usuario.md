@@ -49,3 +49,14 @@
 - El repositorio contiene commits con mensajes descriptivos.
 - Se usa una rama de trabajo para los cambios visuales.
 - El historial muestra los archivos modificados y la evolución del proyecto.
+
+## HU-06 - Reingeniería del flujo de captura
+
+**Como** equipo de mantenimiento, **queremos** reorganizar la lógica interna del proyecto, **para** facilitar futuras mejoras sin cambiar el flujo principal de captura y descarga.
+
+**Criterios de aceptación:**
+
+- La configuración principal del proyecto queda centralizada.
+- La interfaz usa un estado claro para cámara activa, resultado generado e inicio.
+- El usuario recibe mensajes visibles cuando la cámara se abre, cuando se genera la foto o cuando ocurre un error.
+- La funcionalidad existente se conserva: abrir cámara, cambiar cámara, aplicar marco y descargar imagen.

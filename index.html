@@ -6,10 +6,14 @@
     <meta name="theme-color" content="#111827" />
     <title>IBERO | Foto con marco</title>
     <script>
-      window.APP_CACHE_VERSION = Date.now().toString();
+      window.APP_CONFIG = {
+        cacheVersion: Date.now().toString(),
+        framePath: "assets/marco.png",
+        outputFileName: "foto-marco-ibero.png",
+      };
 
       document.write(
-        `<link rel="stylesheet" href="styles.css?v=${window.APP_CACHE_VERSION}">`,
+        `<link rel="stylesheet" href="styles.css?v=${window.APP_CONFIG.cacheVersion}">`,
       );
     </script>
   </head>
@@ -18,12 +22,12 @@
     <div class="background-ibero" aria-hidden="true"></div>
 
     <main class="app">
-      <section class="hero">
+      <section class="hero" aria-labelledby="appTitle">
         <div class="brand-row">
-          <div class="brand-mark">IB</div>
+          <div class="brand-mark" aria-hidden="true">IB</div>
           <div>
             <span class="eyebrow">Universidad Iberoamericana</span>
-            <h1>Foto con marco IBERO</h1>
+            <h1 id="appTitle">Foto con marco IBERO</h1>
           </div>
         </div>
         <p>
@@ -32,18 +36,19 @@
         </p>
       </section>
 
-      <section class="camera-card">
-        <div class="corner corner-top-left"></div>
-        <div class="corner corner-bottom-right"></div>
+      <section class="camera-card" aria-label="Vista previa de la cámara">
+        <div class="corner corner-top-left" aria-hidden="true"></div>
+        <div class="corner corner-bottom-right" aria-hidden="true"></div>
 
         <button
           id="switchCameraBtn"
+          type="button"
           class="camera-switch"
           hidden
           aria-label="Cambiar cámara"
         >
-          <span class="camera-icon">📷</span>
-          <span class="switch-icon">↻</span>
+          <span class="camera-icon" aria-hidden="true">📷</span>
+          <span class="switch-icon" aria-hidden="true">↻</span>
         </button>
 
         <video id="video" autoplay playsinline hidden></video>
@@ -51,25 +56,27 @@
         <img id="resultImage" alt="Foto final con marco IBERO" hidden />
 
         <div class="empty-state">
-          <div class="empty-icon">🎓</div>
+          <div class="empty-icon" aria-hidden="true">🎓</div>
           <strong>Listo para capturar</strong>
           <p>Presiona abrir cámara y encuadra tu foto dentro del marco.</p>
         </div>
       </section>
 
-      <div class="actions">
-        <button id="openCameraBtn">Abrir cámara</button>
-        <button id="takePhotoBtn" hidden>Tomar foto</button>
+      <p id="statusMessage" class="status-message" role="status" aria-live="polite" hidden></p>
+
+      <div class="actions" aria-label="Acciones de captura">
+        <button id="openCameraBtn" type="button">Abrir cámara</button>
+        <button id="takePhotoBtn" type="button" hidden>Tomar foto</button>
         <a id="downloadBtn" download="foto-marco-ibero.png" hidden>
           Descargar foto
         </a>
-        <button id="retakeBtn" hidden>Tomar otra foto</button>
+        <button id="retakeBtn" type="button" hidden>Tomar otra foto</button>
       </div>
     </main>
 
     <script>
       document.write(
-        `<script src="script.js?v=${window.APP_CACHE_VERSION}"><\/script>`,
+        `<script src="script.js?v=${window.APP_CONFIG.cacheVersion}"><\/script>`,
       );
     </script>
   </body>
